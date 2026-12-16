@@ -1,550 +1,228 @@
 # Integrated Retail Analytics for Store Optimization and Demand Forecasting
 
-> **Industry-Grade End-to-End Retail Analytics Project**  
-> Covering: Preprocessing · Anomaly Detection · Segmentation · Forecasting · Strategy
+> End-to-end analytics pipeline on weekly retail sales: preprocessing, anomaly detection, seasonality, store segmentation, department co-movement analysis, external-factor analysis and demand forecasting.
+
+**Project status.** This started as an AlmaBetter capstone completed with AI assistance. In December 2026 I re-ran the whole pipeline, compared it with the original write-up and corrected the README. Every number below comes from a fresh `python main.py` run on 16 December 2026 (Python 3.11, latest package versions listed under [How to Run](#how-to-run)), not from the original write-up.
 
 ---
 
 ## Table of Contents
 1. [Project Overview](#project-overview)
-2. [Business Problem](#business-problem)
-3. [Dataset Description](#dataset-description)
-4. [Project Architecture](#project-architecture)
-5. [Methodology & Results](#methodology--results)
-6. [KPIs & Business Metrics](#kpis--business-metrics)
-7. [How to Run](#how-to-run)
-8. [Business Recommendations](#business-recommendations)
-9. [Interview & Viva Questions](#interview--viva-questions)
-10. [Real-World Challenges](#real-world-challenges)
-11. [Submission Checklist](#submission-checklist)
+2. [Dataset](#dataset)
+3. [Project Structure](#project-structure)
+4. [Methodology and Measured Results](#methodology-and-measured-results)
+5. [How to Run](#how-to-run)
+6. [Business Hypotheses](#business-hypotheses)
+7. [Known Limitations](#known-limitations)
+8. [License and Data Source](#license-and-data-source)
 
 ---
 
 ## Project Overview
 
-This project delivers a **complete retail analytics solution** for a 45-store chain operating across three store types (A, B, C). It transforms raw weekly sales data into actionable intelligence — from demand forecasting to personalized marketing strategies.
+The project analyses weekly sales of a 45-store chain with three store types (A, B, C) and 81 departments.
 
-### Objectives
-| # | Objective | Technique |
+| # | Component | Technique |
 |---|-----------|-----------|
-| 1 | **Anomaly Detection** | Z-Score, IQR, Isolation Forest |
-| 2 | **Sales Forecasting** | ARIMA, Random Forest, XGBoost |
-| 3 | **Store Segmentation** | K-Means, Hierarchical Clustering |
-| 4 | **Market Basket Analysis** | Dept-level correlation & association |
-| 5 | **External Factor Analysis** | CPI, Unemployment, Fuel Price impact |
-| 6 | **Personalization Strategy** | Segment-based marketing recommendations |
+| 1 | Anomaly detection | Z-Score, IQR, Isolation Forest, consensus vote |
+| 2 | Time-based analysis | Additive seasonal decomposition (52 weeks), monthly seasonal index, holiday effect |
+| 3 | Store segmentation | K-Means and hierarchical clustering on 45 store profiles |
+| 4 | Department co-movement | Pairwise correlation and an Apriori proxy (not true market basket analysis, see limitations) |
+| 5 | External factors | Correlation and a standardized linear regression (CPI, unemployment, fuel price, temperature, markdowns) |
+| 6 | Demand forecasting | SARIMA (one series), Random Forest, XGBoost, naive baselines |
+| 7 | Strategy | Rule-based segment recommendations (hypotheses, not validated) |
 
 ---
 
-## Business Problem
+## Dataset
 
-A multi-store retail chain wants to:
-
-1. **Understand** which stores and departments are underperforming and why
-2. **Predict** future weekly sales to optimize inventory levels
-3. **Identify** unusual sales spikes (promotions, holidays) to plan better
-4. **Segment** stores into strategic groups for tailored marketing
-5. **Quantify** the ROI of markdown (promotional discount) campaigns
-6. **Assess** how macroeconomic conditions affect sales
-
----
-
-## Dataset Description
+Walmart Recruiting: Store Sales Forecasting (Kaggle competition data).
 
 | File | Rows | Columns | Description |
 |------|------|---------|-------------|
-| `sales_data.csv` | 421,570 | 5 | Weekly sales per store & department |
-| `stores_data.csv` | 45 | 3 | Store type (A/B/C) and physical size |
-| `features_data.csv` | 8,190 | 12 | Economic indicators + MarkDown events |
+| `sales_data.csv` | 421,570 | 5 | Weekly sales per store and department (Store, Dept, Date, Weekly_Sales, IsHoliday) |
+| `stores_data.csv` | 45 | 3 | Store type (A/B/C) and size |
+| `features_data.csv` | 8,190 | 12 | Temperature, fuel price, five MarkDown columns, CPI, unemployment, holiday flag |
 
-### Key Columns
-- **Weekly_Sales**: Target variable (revenue per store-dept-week)
-- **IsHoliday**: Super Bowl, Labor Day, Thanksgiving, Christmas flag
-- **MarkDown1-5**: Anonymized promotional discount amounts
-- **CPI**: Consumer Price Index (regional inflation proxy)
-- **Unemployment**: Regional unemployment rate
-- **Fuel_Price**: Local fuel price (proxy for consumer mobility)
-- **Type**: Store tier — A (largest revenue), B (medium), C (smallest)
-- **Size**: Physical store size in square feet
+Date range: 2010-02-05 to 2012-10-26 (143 weeks). Dates in the file are `dd/mm/yyyy` and are parsed with `dayfirst=True`.
 
 ---
 
-## Project Architecture
+## Project Structure
 
 ```
-retail_analytics_optimization/
-│
-├── data/
-│   ├── sales_data.csv                # 421K rows of weekly sales
-│   ├── stores_data.csv               # 45 stores, type & size
-│   └── features_data.csv             # Economic + MarkDown features
-│
+.
+├── data/                         # sales_data.csv, stores_data.csv, features_data.csv
 ├── notebooks/
-│   └── Retail_Analytics_Capstone.ipynb   # Full capstone submission notebook
-│
+│   └── Retail_Analytics_Capstone.ipynb   # original capstone notebook (not re-executed in the audit)
 ├── src/
-│   ├── utils.py                      # Shared helpers, metrics, loaders
-│   ├── preprocessing.py              # Full preprocessing pipeline
-│   ├── anomaly_detection.py          # Z-Score, IQR, Isolation Forest
-│   ├── time_series_analysis.py       # Seasonal decomposition, time-based anomalies
-│   ├── segmentation.py               # K-Means + Hierarchical clustering
-│   ├── segmentation_evaluation.py    # Silhouette, Davies-Bouldin, Calinski-Harabasz, ARI
-│   ├── market_basket.py              # Department correlation + Apriori association rules
-│   ├── external_factors.py           # CPI / unemployment / fuel price impact analysis
-│   ├── forecasting.py                # ARIMA, Random Forest, XGBoost
-│   └── strategy.py                   # Inventory, pricing, and marketing recommendations
-│
-├── visuals/
-│   ├── 01_time_series_overview.png
-│   ├── 02_store_type_size.png
-│   ├── 03_anomaly_detection.png
-│   ├── 04_correlation_external_factors.png
-│   ├── 05_segmentation.png
-│   ├── 06_seasonality_holiday.png
-│   ├── 07_forecasting_results.png
-│   ├── 08_markdown_external.png
-│   ├── 09_market_basket.png
-│   └── 10_store_dept_heatmap.png
-│
-├── models/                           # Serialized model artifacts (.joblib)
-├── reports/                          # Analysis reports
-├── main.py                           # End-to-end pipeline orchestrator
-├── requirements.txt
-└── README.md
+│   ├── utils.py
+│   ├── preprocessing.py          # load, merge, impute, clip negatives, feature engineering
+│   ├── anomaly_detection.py      # Z-Score, IQR, Isolation Forest, consensus, capping
+│   ├── time_series_analysis.py   # decomposition, seasonality, holiday effect
+│   ├── segmentation.py           # K-Means + hierarchical clustering
+│   ├── segmentation_evaluation.py
+│   ├── market_basket.py          # department correlation + Apriori proxy
+│   ├── external_factors.py
+│   ├── forecasting.py            # SARIMA, Random Forest, XGBoost
+│   └── strategy.py               # rule-based recommendations
+├── visuals/                      # figures from the original notebook (not regenerated)
+├── models/                       # .joblib files written by main.py
+├── reports/                      # run_summary.txt written by main.py
+├── main.py                       # runs all nine stages in order
+└── requirements.txt
 ```
 
----
-
-## Methodology & Results
-
-### 1. Data Preprocessing
-| Issue | Scale | Treatment |
-|-------|-------|-----------|
-| MarkDown missing values | ~55% of rows | Filled with 0 (no promo = 0 discount) |
-| CPI / Unemployment nulls | 585 rows | Forward-fill + backward-fill per store |
-| Negative Weekly_Sales | ~0.3% | Clipped to 0 (returns/corrections) |
-| Temperature nulls | Sparse | Store-level median imputation |
-
-**Feature Engineering Created:**
-- Temporal: Year, Month, Week, Quarter, IsWeekend
-- MarkDown_Total (sum of 5 channels), HasMarkDown (binary)
-- LogSize, SizeBucket, Type_Encoded
-- CPI_Change, Unemployment_Change, Fuel_Change (rate-of-change)
-- Sales_Lag1, Sales_Lag4, Sales_Roll4 (autoregressive)
+The figures in `visuals/` were produced by the original notebook and may not match the values below.
 
 ---
 
-### 2. Anomaly Detection Results
+## Methodology and Measured Results
 
-| Method | Anomalies Found | % of Data |
-|--------|-----------------|-----------|
-| Z-Score (threshold=3) | ~8,400 | ~2.0% |
-| IQR (factor=1.5) | ~21,000 | ~5.0% |
-| Isolation Forest (contamination=2%) | ~8,431 | 2.0% |
-| **Consensus (≥2 votes)** | **~6,000** | **~1.4%** |
+### 1. Data preprocessing
 
-**Key Finding:** Holiday weeks show **2× higher anomaly rate** than normal weeks. Black Friday and pre-Christmas periods account for the majority of extreme high-sales anomalies.
+- Merged table: 421,570 rows, 16 columns; 33 columns after feature engineering.
+- MarkDown missing values before imputation: MarkDown1 270,889 (64%), MarkDown2 310,322 (74%), MarkDown3 284,479 (67%), MarkDown4 286,603 (68%), MarkDown5 270,138 (64%). Filled with 0 (no promotion means no discount). No nulls remain afterwards.
+- Negative `Weekly_Sales`: 1,285 rows (0.30%), clipped to 0 (returns and corrections).
+- Features: year, month, week, quarter, weekend flag, total MarkDown and a has-MarkDown flag, log of store size, size bucket, encoded store type, rate-of-change of CPI, unemployment and fuel price, and `Sales_Lag1`, `Sales_Lag4`, `Sales_Roll4` (built per store and department after sorting by date; the rolling mean uses `shift(1)`).
 
----
+### 2. Anomaly detection
 
-### 3. Store Segmentation
+| Method | Anomalies | % of rows |
+|--------|-----------|-----------|
+| Z-Score | 5,951 | 1.41% |
+| IQR (per store and department) | 17,950 | 4.26% |
+| Isolation Forest (contamination 2%) | 8,431 | 2.00% |
+| **Consensus (at least 2 votes)** | **6,264** | **1.49%** |
 
-**Optimal k=4** validated by Elbow Method + Silhouette Score.
+Consensus anomalies are capped at the store-department 99th percentile before modelling. The most common reasons attached to the flagged rows: 2,699 unexplained statistical anomalies, 500 holiday weeks, 165 extreme-high sales and 51 holiday weeks with extreme-high sales; the rest are individual markdown events and other reasons.
 
-| Segment | Stores | Avg Weekly Sales | Store Size | Characteristics |
-|---------|--------|------------------|------------|-----------------|
-| **S-Premium** | 8 | $85K+ | >150K sq ft | Type A, high CPI areas, heavy MarkDown use |
-| **A-High** | 12 | $35K–$85K | 80K–150K | Mix of A/B, moderate markdown |
-| **B-Mid** | 15 | $12K–$35K | 40K–80K | Type B, medium unemployment areas |
-| **C-Low** | 10 | <$12K | <40K sq ft | Type C, high unemployment, limited MarkDown |
+### 3. Time-based analysis
 
-**Silhouette Score: 0.58** — Good cluster separation.
+- Additive decomposition of the chain-level weekly series (143 weeks, period 52). 5 of 143 weeks are flagged by the residual test (|Z| > 2.5); none of them is a holiday week (holiday weeks are 7.0% of all weeks).
+- Monthly seasonal index (100 = yearly average):
 
----
+| Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|
+| 88.4 | 100.1 | 96.4 | 97.9 | 98.7 | 102.1 | 99.2 | 100.4 | 94.4 | 95.4 | 108.1 | 119.0 |
 
-### 4. Market Basket Analysis
+- Holiday lift (average holiday-week sales versus other weeks): 6.3% overall. Type A 5.85%, Type B 8.31%, Type C 0.09%.
 
-Without individual transaction data, **department-level correlation** serves as association proxy:
+### 4. Store segmentation
 
-**Top Cross-Selling Opportunities:**
-1. **Dept 92 ↔ Dept 95** — Correlation: 0.97 → Co-locate or bundle
-2. **Dept 72 ↔ Dept 90** — Correlation: 0.95 → Seasonal bundle promotions
-3. **Dept 16 ↔ Dept 38** — Correlation: 0.93 → Cross-aisle placement
+K-Means with k = 4 on 45 store profiles (10 features). Segment labels are the ones printed by the pipeline.
 
-**Strategy:** Run joint promotions on high-correlation department pairs during holiday weeks to maximize basket size.
+| Segment | Stores | Avg sales per department-week | Avg store size (sq ft) | Avg unemployment | Holiday lift (ratio) |
+|---------|--------|------------------|------------------------|------------------|----------------------|
+| S - Super | 18 | $22,370 | 188,272 | 7.30 | 1.06 |
+| A - High | 11 | $13,423 | 127,440 | 9.34 | 1.09 |
+| B - Mid | 8 | $8,964 | 40,356 | 8.74 | 1.00 |
+| C - Low | 8 | $8,868 | 93,670 | 6.96 | 1.08 |
 
----
+Quality (measured):
 
-### 5. Demand Forecasting
+| Metric | Value |
+|--------|-------|
+| Silhouette, K-Means | 0.248 |
+| Silhouette, hierarchical | 0.220 |
+| Davies-Bouldin index | 1.259 |
+| Calinski-Harabasz score | 20.3 |
+| Adjusted Rand Index, K-Means vs hierarchical | 0.617 |
+| Agreement with known store type (average dominant-type purity) | 81% |
 
-**Test set:** Last 8 weeks (temporal split, no data leakage)
+The silhouette of about 0.25 indicates weak separation, and the high agreement with store type suggests the clusters largely recover store size and type. With only 45 stores, treat the segments as exploratory.
+
+### 5. Department co-movement (not true basket analysis)
+
+The data contains no transactions, so no real basket analysis is possible. `market_basket.py` builds a 6,435 store-week by 81 department matrix and does two things:
+
+- Pairwise correlation of department sales. Strongest pairs: Dept 24 and 33 (0.975), 90 and 92 (0.972), 90 and 91 (0.970), 91 and 92 (0.966), 81 and 92 (0.961).
+- Apriori on a binary "above-median activity" version of the matrix (top 25 departments by activity, average activity rate 44.7%). Highest lift: Dept 2 and 13 (support 0.476, confidence 0.952, lift 1.90).
+
+These correlations probably reflect store size (large stores sell more of everything). The analysis does not control for that, so the pairs are hypotheses, not verified cross-selling opportunities.
+
+### 6. External factors
+
+Correlation with `Weekly_Sales` (chain level):
+
+| Factor | Correlation |
+|--------|-------------|
+| MarkDown total | +0.065 |
+| Unemployment | -0.026 |
+| CPI | -0.021 |
+| Fuel price | +0.001 |
+| Temperature | -0.001 |
+
+A standardized linear regression on a 50,000-row sample has R-squared 0.055, with log of store size the largest coefficient (4,867), then temperature (724), MarkDown total (607), CPI (-549), unemployment (-365), store type (327) and fuel price (-324). External factors explain little of the variation in sales; no causal claim is made.
+
+### 7. Demand forecasting
+
+Temporal split: train 2010-02-05 to 2012-08-31 (397,841 rows), test 2012-09-07 to 2012-10-26 (the last 8 weeks, 23,729 rows).
 
 | Model | RMSE | MAE | MAPE | Notes |
 |-------|------|-----|------|-------|
-| Baseline (mean) | ~$8,200 | ~$5,100 | ~310% | Reference |
-| ARIMA (Store 1, Dept 1) | ~$2,800 | ~$1,900 | ~18% | Univariate |
-| **Random Forest** | **$3,054** | **$1,405** | **~19%** | Full feature set |
-| XGBoost | ~$2,700 | ~$1,200 | ~17% | Best overall |
+| Naive: last week's sales (`Sales_Lag1`) | 3,582 | 1,550 | 58% | baseline |
+| Naive: 4-week rolling mean (`Sales_Roll4`) | 3,608 | 1,604 | 217% | baseline |
+| Random Forest | 2,918 | 1,367 | 443% | 300 trees, depth 12 |
+| **XGBoost** | **2,735** | **1,288** | 362% | 500 trees, depth 7 |
+| SARIMA, Store 1 Dept 1 only | 2,560 | 1,496 | 6.2% | one series, not comparable with the rows above |
 
-**Top 5 Predictive Features:**
-1. `Sales_Lag1` (prior week's sales)
-2. `Sales_Lag4` (4-week lagged sales)
-3. `Store` (store identity)
-4. `Dept` (department identity)
-5. `Week` (week of year — captures seasonality)
+Against the last-week baseline, XGBoost lowers RMSE by about 24% and MAE by about 17%; Random Forest lowers them by about 19% and 12%.
 
-**Note:** High MAPE on aggregate is driven by many small-sales departments (Dept with <$500 sales). For high-revenue departments, MAPE is 8–15%.
+Feature importance is dominated by recent sales: `Sales_Lag1` plus `Sales_Roll4` hold 97% of the Random Forest importance and 86% of the XGBoost importance.
 
----
+How to read these numbers:
 
-### 6. External Factors Analysis
-
-| Factor | Correlation with Sales | Direction | Business Implication |
-|--------|------------------------|-----------|----------------------|
-| Store Size | +0.42 | Positive | Larger stores sell more — site selection matters |
-| MarkDown Total | +0.18 | Positive | Promotions drive $2.3K additional sales per active week |
-| IsHoliday | +0.09 | Positive | Holiday weeks drive +12% sales on average |
-| CPI | +0.05 | Weakly Positive | Customers buy before inflation rises further |
-| Unemployment | -0.12 | Negative | High unemployment suppresses discretionary spending |
-| Fuel Price | -0.04 | Weakly Negative | Higher fuel prices reduce store visits |
-
-Implemented in `src/external_factors.py`, which adds a store-type breakdown
-and a standardized linear regression to isolate each factor's effect while
-controlling for store size and type.
-
----
-
-### 7. Time-Based Trend & Seasonal Anomaly Analysis
-
-Implemented in `src/time_series_analysis.py`. This complements Section 2
-by analyzing anomalies along the time axis rather than across stores:
-
-| Step | Method | Purpose |
-|------|--------|---------|
-| Seasonal decomposition | Additive decomposition, 52-week period | Separate trend, seasonal, and residual components of chain-level weekly sales |
-| Residual-based anomaly detection | Z-Score on the residual series | Flag weeks unexplained by trend + seasonality, independent of absolute sales level |
-| Monthly seasonality index | Average sales by calendar month, indexed to 100 | Quantify which months run above/below the yearly average |
-| Holiday effect | Holiday vs. non-holiday average sales, by store type | Confirm whether holiday lift is uniform across store tiers |
-| Anomaly–holiday overlap | Cross-reference flagged weeks against the holiday calendar | Test whether irregular weeks are explained by known events |
-
-**Key Finding:** December shows the strongest positive seasonal index
-(>120% of the yearly average), confirming the holiday effect identified
-in Section 2. Holiday sales lift is not uniform — it is materially
-stronger for Type B stores than Type C stores, an insight not visible
-from the chain-level holiday lift figure alone.
-
----
-
-### 8. Segmentation Quality Evaluation
-
-Implemented in `src/segmentation_evaluation.py`. Section 3 reports
-Silhouette Score during clustering; this module evaluates segmentation
-quality as its own dedicated, multi-metric step:
-
-| Metric | Purpose | Direction |
-|--------|---------|-----------|
-| Silhouette Score | Cohesion vs. separation | Higher is better (range -1 to 1) |
-| Davies-Bouldin Index | Within-cluster vs. between-cluster distance ratio | Lower is better |
-| Calinski-Harabasz Score | Between-cluster vs. within-cluster dispersion ratio | Higher is better |
-| Business alignment (crosstab vs. store Type) | External validity check against a known category | Higher dominant-type purity is better |
-| Adjusted Rand Index (K-Means vs. Hierarchical) | Stability across clustering algorithms | Higher indicates a more robust structure |
-
-**Note on reported scores:** Results vary slightly run-to-run depending on
-which features are included in the store profile and the random seed used
-for K-Means initialization; treat the Silhouette Score in Section 3 as
-representative rather than fixed, and re-run `segmentation_evaluation.py`
-against your own data to get the exact current value.
-
----
-
-### 9. Market Basket Analysis — Apriori Association Rules
-
-Section 4 reports department correlation pairs as a co-movement proxy.
-`src/market_basket.py` extends this with formal Apriori association rule
-mining on a binarized "above-typical activity" version of the same
-department matrix, surfacing rules with measurable support, confidence,
-and lift (e.g. departments with lift > 1.8, meaning they are roughly twice
-as likely to be jointly active as chance alone would predict). The
-itemset search is restricted to the most active departments to keep the
-combinatorial search tractable — see in-code documentation for details.
-
----
-
-### 10. Personalization & Strategy Formulation
-
-Implemented in `src/strategy.py`. This module converts segmentation,
-forecasting, and external-factor outputs into concrete, segment-specific
-recommendations for inventory safety stock, markdown/pricing strategy,
-and marketing — generated programmatically from each segment's actual
-statistics rather than fixed templates. It also compiles the real-world
-implementation challenges listed in the **Real-World Challenges** section
-below, paired with the mitigation already reflected in the project design.
-
----
-
-## KPIs & Business Metrics
-
-| KPI | Current | Target | Lever |
-|-----|---------|--------|-------|
-| Weekly Sales per Store | $15.9K | $18K | MarkDown optimization |
-| Forecast MAPE | 19% | <12% | LSTM / more features |
-| Holiday Sales Lift | +12% | +18% | Better holiday prep |
-| MarkDown ROI | +$2.3K / week | +$3.5K | Targeted MarkDowns |
-| Inventory Stockout Rate | Unknown | <3% | Demand forecasting |
-| Cluster Silhouette | 0.58 | >0.65 | More features |
+- The forecast is effectively one week ahead. Lag features are computed on the full table, so for test weeks 2 to 8 they contain the actual sales of earlier test weeks. A true 8-week-ahead forecast would be less accurate.
+- Negative sales were clipped and anomalies were capped before the split, using thresholds computed on all data, so the test targets are the cleaned values, not the raw ones.
+- MAPE is unreliable here because many store-department weeks have very small sales; RMSE and MAE are the better guides.
 
 ---
 
 ## How to Run
 
-### Environment Setup (Anaconda + VS Code)
-
-This project uses an **Anaconda virtual environment** with Python 3.10. All development is performed via **VS Code launched from within Anaconda Navigator or the Anaconda Prompt**.
-
-#### Step 1: Create the Conda Environment
-
-Open **Anaconda Prompt** and run the following commands:
+Tested on Windows 10 with Python 3.11 and the newest versions that `requirements.txt` resolved on 16 December 2026: pandas 3.1.2, numpy 2.4.6, scikit-learn 1.9.1, xgboost 3.2.0, statsmodels 0.15.0, matplotlib 3.11.2, seaborn 0.13.2, mlxtend 0.25.0, scipy 1.17.1, joblib 1.6.0. The requirements are not pinned, so results may vary with other versions.
 
 ```bash
-conda create -n retail_ml python=3.10 -y
-conda activate retail_ml
-```
-
-#### Step 2: Clone / Extract the Project
-
-```bash
-# Navigate to your desired working directory
-cd path/to/your/workspace
-
-# The project root folder should be named:
-# retail_analytics_optimization/
-```
-
-#### Step 3: Install Dependencies
-
-With the `retail_ml` environment activated, install all required packages:
-
-```bash
+conda create -n retail python=3.11 -y
+conda activate retail
 pip install -r requirements.txt
-```
-
-#### Step 4: Open the Project in VS Code
-
-Launch VS Code from within the activated Anaconda environment to ensure the correct interpreter is used:
-
-```bash
-# From Anaconda Prompt (with retail_ml activated)
-code .
-```
-
-Once VS Code opens:
-1. Press `Ctrl+Shift+P` → **Python: Select Interpreter**
-2. Choose the interpreter associated with `retail_ml` (typically displayed as `Python 3.10.x ('retail_ml')`)
-
-#### Step 5: Run the Pipeline
-
-The complete pipeline can be run two ways: as a single orchestrated script,
-or interactively through the capstone notebook.
-
-**Option A — Run everything at once:**
-
-```bash
 python main.py
 ```
 
-This executes every stage in sequence (preprocessing, anomaly detection,
-time-series analysis, segmentation, segmentation evaluation, market basket
-analysis, external factors analysis, forecasting, and strategy
-formulation), saves trained models to `models/`, and writes a summary to
-`reports/run_summary.txt`.
+On Windows set UTF-8 output first, otherwise the pipeline stops on a print statement containing an arrow character:
 
-**Option B — Run stage by stage (for development or notebook use):**
-
-```python
-# Step 1: Preprocess
-from src.preprocessing import run_preprocessing
-df = run_preprocessing('data/')
-
-# Step 2: Anomaly Detection
-from src.anomaly_detection import run_anomaly_detection
-df = run_anomaly_detection(df, handle_strategy='cap')
-
-# Step 3: Time-Based Trend & Seasonality Analysis
-from src.time_series_analysis import run_time_series_analysis
-ts_results = run_time_series_analysis(df)
-
-# Step 4: Segmentation
-from src.segmentation import run_segmentation
-segments = run_segmentation(df, n_clusters=4, evaluate=True)
-
-# Step 5: Segmentation Quality Evaluation
-from src.segmentation_evaluation import run_segmentation_evaluation
-from sklearn.preprocessing import StandardScaler
-X_scaled = StandardScaler().fit_transform(segments.drop(columns=['Cluster', 'Cluster_Hierarchical', 'Segment']))
-seg_eval = run_segmentation_evaluation(segments, X_scaled)
-
-# Step 6: Market Basket Analysis
-from src.market_basket import run_market_basket_analysis
-basket_results = run_market_basket_analysis(df)
-
-# Step 7: External Factors Analysis
-from src.external_factors import run_external_factors_analysis
-ext_results = run_external_factors_analysis(df)
-
-# Step 8: Forecasting
-from src.forecasting import run_forecasting
-forecast_results = run_forecasting(df, test_weeks=8)
-
-# Step 9: Strategy Formulation
-from src.strategy import run_strategy_formulation
-strategy_results = run_strategy_formulation(segments)
+```powershell
+$env:PYTHONUTF8="1"
+python main.py
 ```
 
-**Option C — Open the capstone notebook:**
-
-```
-notebooks/Retail_Analytics_Capstone.ipynb
-```
-
-This is the full submission notebook with narrative explanations,
-visualizations, and interpretation for every component above. It has been
-executed end-to-end with no errors and is the recommended starting point
-for reviewing the project or recording the video presentation.
-
-### Environment Summary
-
-| Property | Value |
-|----------|-------|
-| **Project Folder** | `retail_analytics_optimization` |
-| **Conda Environment** | `retail_ml` |
-| **Python Version** | `3.10` |
-| **IDE** | VS Code (via Anaconda) |
+`main.py` runs all nine stages, saves four models (`kmeans_segmentation`, `segmentation_scaler`, `random_forest_forecast`, `xgboost_forecast`) to `models/` and writes `reports/run_summary.txt`.
 
 ---
 
-## Business Recommendations
+## Business Hypotheses
 
-### Inventory Management
-- **Segment C stores** should reduce safety stock by 20% — lower sales variance = less overstock risk
-- **Segment S stores** need 15% higher safety stock during holiday weeks and November
-- Use 8-week rolling forecasts to auto-trigger purchase orders
-- Flag Isolation Forest anomalies in live data — sudden demand spike = early reorder trigger
+`src/strategy.py` turns the segments into recommendations using fixed rules. These are hypotheses for testing, not results of an experiment:
 
-### Pricing Strategy
-- **Markup Strategy by Segment:** Premium stores (S/A) can sustain 3–5% higher prices
-- **MarkDown Scheduling:** Deploy MarkDown1 (highest impact) 3 weeks before major holidays
-- **Dynamic Pricing:** Adjust prices weekly based on CPI_Change and Unemployment_Change signals
-- **Avoid MarkDown cannibalization:** Departments with correlation >0.9 should not run simultaneous markdowns
-
-### Marketing Strategy
-- **Segment S + A stores:** Focus on loyalty programs and premium experiences
-- **Segment B stores:** Aggressive MarkDown2/MarkDown3 promotions — high price sensitivity
-- **Segment C stores:** Community-focused local marketing; fuel price sensitivity is highest here
-- **Cross-department bundles:** Top correlated dept pairs (Dept 92↔95, Dept 72↔90) → joint promotions
-
-### Store Optimization
-- **Expand Type A stores** in low-unemployment areas — highest ROI per sq ft
-- **Relocate or reformat Type C stores** in regions with Unemployment >9%
-- **Holiday staffing:** Use forecasting output to plan labor 6 weeks in advance
-- **Regional adaptation:** High-CPI stores should stock premium/private-label alternatives
+- Inventory: segments S and A show lower sales variance, so safety stock could be reduced (the rule suggests 15 to 20%); segments B and C show higher variance, so keep or raise buffers.
+- Pricing: segments S and A are treated as premium (rule: 3 to 5% price premium where competition allows); segments B and C are price-sensitive and lean on markdowns (active in 36 to 37% of weeks).
+- Marketing: segments A and B sit in higher-unemployment regions (value-oriented local marketing); segments C and S sit in lower-unemployment regions (loyalty and premium assortment).
 
 ---
 
-## Interview & Viva Questions
+## Known Limitations
 
-### Data Preprocessing
-**Q1: Why did you fill MarkDown columns with 0 instead of the mean?**
-> Because a missing MarkDown means NO promotional event occurred — it's structurally absent, not randomly missing. Filling with mean would falsely imply a promotion happened, biasing the model.
-
-**Q2: How did you handle temporal data leakage?**
-> Strictly used time-based train/test split. All lag features (Sales_Lag1, etc.) use `.shift(1)` to ensure no future information leaks into training. The test set is always the chronologically last N weeks.
-
-**Q3: Why normalize before clustering but not before tree models?**
-> Tree models (RF, XGBoost) are invariant to scale — they split on thresholds, not distances. K-Means uses Euclidean distance, making it extremely sensitive to scale. StandardScaler ensures all features contribute equally to cluster distances.
-
-### Anomaly Detection
-**Q4: Why use three anomaly methods instead of one?**
-> Each method has blind spots. Z-Score assumes normality. IQR is non-parametric but susceptible to skewed distributions. Isolation Forest captures multivariate anomalies. The consensus approach reduces false positives from any single method.
-
-**Q5: What's the difference between Z-Score and IQR anomaly detection?**
-> Z-Score is parametric (assumes Gaussian distribution) and uses mean + standard deviation. IQR is non-parametric (uses quartiles) and is more robust to existing outliers since it's not influenced by extreme values. IQR is preferred for skewed distributions like sales data.
-
-### Machine Learning
-**Q6: Why does MAPE appear very high (~275%) on aggregate?**
-> Many store-department combinations have near-zero or very low sales (e.g., $50/week). A prediction of $150 when actual is $50 gives 200% MAPE. We should evaluate MAPE only on rows where actual sales > threshold (e.g., >$500). For high-revenue departments, MAPE is 8–15%.
-
-**Q7: How would you improve the forecasting model?**
-> (1) Use LSTM/GRU for capturing longer temporal dependencies; (2) Add external data (weather, competitor pricing); (3) Use LightGBM with more aggressive hyperparameter tuning; (4) Build hierarchical models — global model + store-level fine-tuning; (5) Use Bayesian optimization for hyperparameter search.
-
-**Q8: How do you validate clustering when you have no ground truth?**
-> Internal validation metrics: Silhouette Score (cohesion vs separation), Davies-Bouldin Index, Calinski-Harabasz Score. Also validate externally by checking if segments align with known business categories (store types correlating with clusters is a positive sign).
-
-**Q9: What is the Silhouette Score and what does 0.58 mean?**
-> Silhouette Score = (b - a) / max(a, b), where a = avg intra-cluster distance, b = avg nearest-cluster distance. Range [-1, 1]. Score of 0.58 indicates good but not perfect separation — clusters are distinct but overlap on some features. Generally: >0.5 = reasonable, >0.7 = strong.
-
-### Business Strategy
-**Q10: How would you implement this in production?**
-> (1) Containerize with Docker; (2) Schedule weekly retraining via Apache Airflow; (3) Store predictions in a database (PostgreSQL/Redshift); (4) Build a Streamlit/Power BI dashboard for business users; (5) Set up MLflow for model versioning and drift monitoring; (6) Alert system when Isolation Forest detects live anomalies in incoming data.
+- Forecast accuracy is optimistic: one-step-ahead lags with actual values, and cleaned test targets (see section 7).
+- Department "market basket" results are correlation and Apriori on aggregate sales, not transactions.
+- Segmentation uses 45 stores and has a low silhouette score.
+- External factors explain very little of sales variance (R-squared 0.055).
+- Strategy recommendations are rule-based and have not been validated.
+- No automated tests, no Docker or CI, and unpinned dependencies.
+- Figures in `visuals/` and the notebook were not regenerated in this audit.
 
 ---
 
-## Real-World Challenges
+## License and Data Source
 
-| Challenge | Impact | Solution |
-|-----------|--------|----------|
-| Data Quality | Missing/wrong MarkDown values | Robust imputation + data quality checks |
-| Store Heterogeneity | 45 stores behave very differently | Hierarchical modeling (global + local) |
-| Cold Start | New stores/departments have no history | Store-type priors + transfer learning |
-| Concept Drift | Consumer behavior changes (COVID, recession) | Online learning + drift detection |
-| External Data Access | CPI/Unemployment lags by weeks | Use leading indicators (Google Trends) |
-| Interpretability | Execs need explainable predictions | SHAP values + business-language summaries |
-| Scalability | Real retailers have 1000+ stores | Distributed computing (Spark/Dask) |
-| Holiday Surprise | Unexpected holidays, weather events | Ensemble with event calendars |
-
----
-
-## Requirements
-
-```
-pandas>=2.0.0
-numpy>=1.24.0
-scikit-learn>=1.3.0
-xgboost>=1.7.0
-statsmodels>=0.14.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-mlxtend>=0.22.0
-scipy>=1.10.0
-joblib>=1.3.0
-```
-
----
-
-## Submission Checklist
-
-Status against the AlmaBetter capstone submission requirements:
-
-| Deliverable | Status | Location |
-|-------------|--------|----------|
-| Jupyter Notebook (full template, all components, explanations + summary) | Complete | `notebooks/Retail_Analytics_Capstone.ipynb` |
-| GitHub repository (organized, with README) | Pending push | This repository |
-| Google Docs documentation (workflow, methodology, screenshots) | Not started | To be created from notebook content + `visuals/` |
-| Video presentation (40+ minutes, 15+ minutes minimum per submission rules) | Not started | Use the notebook section order as the presentation outline |
-| Google Drive submission (notebook + docs) with shareable view access | Not started | — |
-
-**Remaining steps before submission:**
-1. Push this repository to GitHub and add the link to the top of the notebook and this README.
-2. Convert the notebook's narrative + visuals into the Google Docs write-up (skip the installation/setup section per the submission guidelines — focus on methodology, results, and strategy).
-3. Record the video presentation following the section order in the notebook: Introduction → Problem Understanding → Data Understanding & Feature Engineering → Anomaly Detection & Time-Based Analysis → Forecasting, Segmentation & Pattern Discovery → External Factors & Strategy → Evaluation, Challenges & Optimization → Learnings & Improvements.
-4. Upload the notebook and Google Doc to Google Drive, set sharing to "Anyone with the link can view," and submit both links on the project dashboard.
-
----
-
-## License
-
-This project is for educational and analytical purposes.  
-Data source: Walmart Recruiting — Store Sales Forecasting (Kaggle).
-
----
-
-*Built by a Senior Data Scientist as a complete industry-grade retail analytics pipeline.*
+Code is released under GPL-3.0 (see `LICENSE`). The data comes from the Kaggle competition "Walmart Recruiting - Store Sales Forecasting"; check the competition rules before reusing or redistributing it.
